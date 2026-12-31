@@ -7,7 +7,7 @@ process.env.NODE_ENV = "test";
 process.env.JWT_SECRET = "course-creation-status-test-secret";
 
 const { default: app } = await import("../server.js");
-const { Admin, AdminNotification, Course } = await import("../models/index.js");
+const { Admin, AdminAuditEvent, AdminNotification, Course } = await import("../models/index.js");
 const { COURSE_STATUSES, DEFAULT_COURSE_STATUS, INITIAL_COURSE_STATUSES } =
   await import("../models/Course.js");
 
@@ -221,6 +221,11 @@ describe("Course creation and status workflow integration", () => {
 
     mock.method(Course, "findAll", async () => [...records.values()]);
     mock.method(Course, "findByPk", async (id) => records.get(Number(id)) ?? null);
+    const transaction = { id: "tx", LOCK: { UPDATE: "UPDATE" } };
+    const transactionMock = mock.method(Course.sequelize, "transaction", async (work) =>
+      work(transaction),
+    );
+    const auditMock = mock.method(AdminAuditEvent, "create", async (data) => data);
     const notifyMock = AdminNotification.create;
 
     // 1. Create as disabled
@@ -247,6 +252,14 @@ describe("Course creation and status workflow integration", () => {
     assert.equal(published.body.success, true);
     assert.equal(published.body.message, "Course status updated to 'published'");
     assert.equal(published.body.data.status, "published");
+    assert.equal(transactionMock.mock.calls.length, 1);
+    assert.equal(auditMock.mock.calls.length, 1);
+    assert.equal(auditMock.mock.calls[0].arguments[0].action, "course.status_changed");
+    assert.deepEqual(auditMock.mock.calls[0].arguments[0].metadata, {
+      previousStatus: "disabled",
+      status: "published",
+    });
+    assert.equal(auditMock.mock.calls[0].arguments[1].transaction, transaction);
     assert.equal(notifyMock.mock.calls.length, 1);
     assert.equal(notifyMock.mock.calls[0].arguments[0].title, "Course Published");
 

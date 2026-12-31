@@ -1,4 +1,5 @@
 import { Course, AdminNotification, Module, Lesson, User } from "../models/index.js";
+import { DEFAULT_COURSE_STATUS, INITIAL_COURSE_STATUSES } from "../models/Course.js";
 import { Op, Sequelize } from "sequelize";
 import { generateCourseSyllabus } from "./syllabusController.js";
 import { sendServerError } from "../utils/apiError.js";
@@ -77,7 +78,7 @@ export const getAllCourses = async (req, res) => {
  */
 export const createCourse = async (req, res) => {
   try {
-    const { title, priceValue, currency } = req.body ?? {};
+    const { title, priceValue, currency, status } = req.body ?? {};
     const category = req.body?.category;
 
     if (!title) {
@@ -107,12 +108,20 @@ export const createCourse = async (req, res) => {
       });
     }
 
+    const initialStatus = status === undefined ? DEFAULT_COURSE_STATUS : status;
+    if (typeof initialStatus !== "string" || !INITIAL_COURSE_STATUSES.includes(initialStatus)) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid status. Must be one of: ${INITIAL_COURSE_STATUSES.join(", ")}`,
+      });
+    }
+
     const course = await Course.create({
       title,
       category: trimmedCategory,
       priceValue: parseFloat(priceValue) || 0,
       currency: currency || "INR",
-      status: "published",
+      status: initialStatus,
     });
 
     res.status(201).json({ success: true, data: course });
